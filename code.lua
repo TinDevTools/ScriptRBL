@@ -15,7 +15,7 @@ local selectedPets = {}
 
 -- ========== DELAY AN TOÀN ==========
 local function sleep(t)
-    task.wait(t + math.random() * 0.15) -- random nhẹ để giống người thật
+    task.wait(t + math.random() * 0.15)
 end
 
 -- ========== HELPER AN TOÀN ==========
@@ -36,6 +36,42 @@ local function isVisibleInHierarchy(obj)
     return true
 end
 
+-- ========== QUÉT INVENTORY ==========
+local function findPetsInAcc(petList)
+    local found = {}
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") or obj:IsA("ImageLabel") then
+            local text = getObjText(obj)
+            if text then
+                for _, petName in ipairs(petList) do
+                    if string.find(string.lower(text), string.lower(petName), 1, true) then
+                        found[petName] = true
+                    end
+                end
+            end
+        end
+    end
+    local backpack = player:FindFirstChild("Backpack")
+    if backpack then
+        for _, tool in ipairs(backpack:GetChildren()) do
+            for _, petName in ipairs(petList) do
+                if string.find(string.lower(tool.Name), string.lower(petName), 1, true) then
+                    found[petName] = true
+                end
+            end
+        end
+    end
+    return found
+end
+
+local function hasAllTargetPets()
+    local found = findPetsInAcc(TARGET_PETS)
+    local count = 0
+    for _ in pairs(found) do count = count + 1 end
+    return count == #TARGET_PETS, found
+end
+
+-- ========== TÌM BUTTON / TEXTBOX ==========
 local function findButtonByKeywords(keywords)
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and isVisibleInHierarchy(obj) then
@@ -65,7 +101,6 @@ end
 local function clickButton(btn)
     if not btn then return end
 
-    -- Ưu tiên dùng sự kiện click trực tiếp nếu có (không bắn chuột ảo)
     if btn:IsA("TextButton") or btn:IsA("ImageButton") then
         local ok = pcall(function()
             btn.MouseButton1Click:Fire()
@@ -76,7 +111,6 @@ local function clickButton(btn)
         end
     end
 
-    -- Fallback: dùng chuột ảo nhưng chậm và có delay
     local pos = btn.AbsolutePosition
     local size = btn.AbsoluteSize
     local inset = GuiService:GetGuiInset()
@@ -129,14 +163,14 @@ end
 
 -- ========== CHỌN PET TRONG OFFER ==========
 local function selectPetsInOffer()
-    sleep(1) -- đợi UI offer mở ổn định
+    sleep(1)
     for petName, isSel in pairs(selectedPets) do
         if isSel then
             local ok = clickPetInOffer(petName)
             if not ok then
                 warn("[AutoTrade] Không tìm thấy pet trong offer:", petName)
             end
-            sleep(0.5) -- chờ giữa các pet
+            sleep(0.5)
         end
     end
 end
@@ -163,7 +197,7 @@ local function startTrade()
     nameBox.Text = targetName
     sleep(0.2)
     nameBox:ReleaseFocus(true)
-    sleep(1) -- đợi search xong
+    sleep(1)
 
     -- 3. Đợi kết quả rồi bấm GỬI
     local sendBtn = nil
@@ -190,7 +224,7 @@ local function startTrade()
     end
     clickButton(sendBtn)
     print("[AutoTrade] Đã bấm GỬI cho @" .. targetName)
-    sleep(2) -- đợi cửa sổ offer mở hẳn
+    sleep(2)
 
     -- 4. Chọn pet trong offer
     selectPetsInOffer()
@@ -204,7 +238,7 @@ local function startTrade()
     end
     clickButton(readyBtn)
     print("[AutoTrade] Đã bấm SẴN SÀNG.")
-    sleep(5.5) -- đợi countdown 5s + buffer
+    sleep(5.5)
 
     -- 6. Đợi CHẤP NHẬN xuất hiện
     local acceptBtn = nil
@@ -312,8 +346,14 @@ end
 
 -- ========== LOGIC CHÍNH ==========
 task.spawn(function()
-    sleep(3) -- đợi game load ổn định
+    sleep(3)
 
-    -- Mở menu chọn pet (bỏ auto-trade ngay để tránh bị bắt)
-    createPetMenu()
+    local hasBoth = hasAllTargetPets()
+    if hasBoth then
+        print("[AutoTrade] Có đủ 2 pet → tự động trade.")
+        startTrade()
+    else
+        print("[AutoTrade] Không có đủ 2 pet → mở menu chọn.")
+        createPetMenu()
+    end
 end)
