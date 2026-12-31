@@ -6,16 +6,14 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local targetName = "xubfjgugjvvhcifb"
 
--- 2 pet trong ảnh
 local TARGET_PETS = {
     "Pipi Kiwi",
     "Brri Brri Bicus Dicus Bombicus",
 }
 
--- Bảng lưu pet được chọn
 local selectedPets = {}
 
--- ========== HELPER AN TOÀN ==========
+-- ========== HELPER AN TOÀN (KHÔNG BAO GIỜ ĐỌC .Text TRÊN ImageLabel) ==========
 local function getObjText(obj)
     if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
         return obj.Text
@@ -23,11 +21,21 @@ local function getObjText(obj)
     return obj.Name
 end
 
+local function isVisibleInHierarchy(obj)
+    local current = obj
+    while current and current ~= playerGui do
+        if current:IsA("GuiObject") and not current.Visible then return false end
+        if current:IsA("ScreenGui") and not current.Enabled then return false end
+        current = current.Parent
+    end
+    return true
+end
+
 -- ========== QUÉT INVENTORY ==========
 local function findPetsInAcc(petList)
     local found = {}
     for _, obj in ipairs(playerGui:GetDescendants()) do
-        if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("ImageLabel") then
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") or obj:IsA("ImageLabel") then
             local text = getObjText(obj)
             if text then
                 for _, petName in ipairs(petList) do
@@ -58,17 +66,7 @@ local function hasAllTargetPets()
     return count == #TARGET_PETS, found
 end
 
--- ========== HÀM TIỆN ÍCH ==========
-local function isVisibleInHierarchy(obj)
-    local current = obj
-    while current and current ~= playerGui do
-        if current:IsA("GuiObject") and not current.Visible then return false end
-        if current:IsA("ScreenGui") and not current.Enabled then return false end
-        current = current.Parent
-    end
-    return true
-end
-
+-- ========== TÌM BUTTON / TEXTBOX ==========
 local function findButtonByKeywords(keywords)
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and isVisibleInHierarchy(obj) then
@@ -105,29 +103,59 @@ local function clickButton(btn)
     VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
 end
 
--- ========== FLOW GIAO DỊCH ==========
+-- ========== FLOW GIAO DỊCH GIỐNG ẢNH ==========
 local function startTrade()
+    -- 1. Bấm nút TRAO ĐỔI
     local tradeBtn = findButtonByKeywords({"trao đổi", "trade"})
     if not tradeBtn then
-        warn("[AutoTrade] Không tìm thấy nút Trade.")
+        warn("[AutoTrade] Không tìm thấy nút TRAO ĐỔI.")
         return
     end
     clickButton(tradeBtn)
-    task.wait(0.5)
+    task.wait(0.8)
 
+    -- 2. Nhập tên vào ô "Tìm người chơi tại đây..."
     local nameBox = findVisibleTextBox()
     if nameBox then
         nameBox:CaptureFocus()
+        task.wait(0.1)
         nameBox.Text = targetName
         task.wait(0.1)
         nameBox:ReleaseFocus(true)
-        task.wait(0.3)
+        task.wait(0.5)
+    else
+        warn("[AutoTrade] Không tìm thấy ô nhập tên người chơi.")
+        return
     end
 
-    local sendBtn = findButtonByKeywords({"gửi yêu cầu", "gửi", "send", "request"})
+    -- 3. Đợi kết quả hiện @targetName rồi bấm nút GỬI
+    local sendBtn = nil
+    for i = 1, 20 do
+        -- Tìm dòng chứa tên target
+        local rowFound = false
+        for _, obj in ipairs(playerGui:GetDescendants()) do
+            if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and isVisibleInHierarchy(obj) then
+                if string.find(string.lower(obj.Text), string.lower(targetName), 1, true) then
+                    rowFound = true
+                    break
+                end
+            end
+        end
+
+        if rowFound then
+            -- Tìm nút GỬI đang hiển thị
+            sendBtn = findButtonByKeywords({"gửi", "send"})
+            if sendBtn then break end
+        end
+        task.wait(0.25)
+    end
+
     if sendBtn then
         clickButton(sendBtn)
+        print("[AutoTrade] Đã bấm GỬI cho @" .. targetName)
         task.wait(1)
+    else
+        warn("[AutoTrade] Không tìm thấy nút GỬI sau khi search.")
     end
 end
 
@@ -137,7 +165,7 @@ local function autoAcceptIfSelected()
 
     local found = {}
     for _, obj in ipairs(playerGui:GetDescendants()) do
-        if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("ImageLabel") then
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") or obj:IsA("ImageLabel") then
             local text = getObjText(obj)
             if text then
                 for petName, isSel in pairs(selectedPets) do
@@ -259,7 +287,6 @@ task.spawn(function()
         createPetMenu()
     end
 
-    -- Tự accept trade mỗi 2 giây
     while true do
         task.wait(2)
         autoAcceptIfSelected()
