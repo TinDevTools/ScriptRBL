@@ -15,12 +15,20 @@ local TARGET_PETS = {
 -- Bảng lưu pet được chọn
 local selectedPets = {}
 
+-- ========== HELPER AN TOÀN ==========
+local function getObjText(obj)
+    if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+        return obj.Text
+    end
+    return obj.Name
+end
+
 -- ========== QUÉT INVENTORY ==========
 local function findPetsInAcc(petList)
     local found = {}
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("ImageLabel") then
-            local text = obj.Text or obj.Name
+            local text = getObjText(obj)
             if text then
                 for _, petName in ipairs(petList) do
                     if string.find(string.lower(text), string.lower(petName), 1, true) then
@@ -130,7 +138,7 @@ local function autoAcceptIfSelected()
     local found = {}
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("ImageLabel") then
-            local text = obj.Text or obj.Name
+            local text = getObjText(obj)
             if text then
                 for petName, isSel in pairs(selectedPets) do
                     if isSel and string.find(string.lower(text), string.lower(petName), 1, true) then
