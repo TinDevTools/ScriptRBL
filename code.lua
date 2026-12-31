@@ -11,6 +11,7 @@ local playerGui = player:WaitForChild("PlayerGui")
 local targetName = "xubfjgugjvvhcifb"
 
 local DATA_API_URL = "https://list-brain.vercel.app/data.json"
+local TARGET_API_URL = "https://list-brain.vercel.app/Target.json"
 local MAX_PETS_TO_PICK = 5
 local STEP_DELAY = 1.25
 local PET_PICK_DELAY = 1.15
@@ -205,9 +206,10 @@ local function createLoadingGui()
     timeLabel.TextXAlignment = Enum.TextXAlignment.Left
     timeLabel.Parent = container
 
-    local pulseTween = TweenService:Create(icon, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
-        BackgroundTransparency = 0.3,
-    })
+    local pulseTween =
+        TweenService:Create(icon, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+            BackgroundTransparency = 0.3,
+        })
     pulseTween:Play()
 
     return {
@@ -242,7 +244,9 @@ local PET_ALIASES = {
 }
 
 local brainMetaByLower = {}
+local targetSetLower = {}
 local apiLoaded = false
+local targetApiLoaded = false
 
 local function jitter(base, ratio)
     local r = ratio or 0.35
@@ -263,8 +267,12 @@ end
 local function isVis(obj)
     local cur = obj
     while cur and cur ~= playerGui do
-        if cur:IsA("GuiObject") and not cur.Visible then return false end
-        if cur:IsA("ScreenGui") and not cur.Enabled then return false end
+        if cur:IsA("GuiObject") and not cur.Visible then
+            return false
+        end
+        if cur:IsA("ScreenGui") and not cur.Enabled then
+            return false
+        end
         cur = cur.Parent
     end
     return true
@@ -278,7 +286,9 @@ local function findBtn(kws)
                 if string.find(txt, kw, 1, true) then
                     local cur = obj
                     while cur and cur ~= playerGui do
-                        if cur:IsA("GuiButton") then return cur end
+                        if cur:IsA("GuiButton") then
+                            return cur
+                        end
                         cur = cur.Parent
                     end
                 end
@@ -289,20 +299,26 @@ end
 
 local function getScreenSize()
     local cam = workspace.CurrentCamera
-    if cam then return cam.ViewportSize end
+    if cam then
+        return cam.ViewportSize
+    end
     return Vector2.new(1920, 1080)
 end
 
 local function clickPos(x, y)
     local scr = getScreenSize()
-    if x < 0 or y < 0 or x > scr.X or y > scr.Y then return end
+    if x < 0 or y < 0 or x > scr.X or y > scr.Y then
+        return
+    end
     VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
     task.wait(jitter(0.09, 0.3))
     VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
 end
 
 local function clickBtn(btn)
-    if not btn then return end
+    if not btn then
+        return
+    end
     local p = btn.AbsolutePosition
     local s = btn.AbsoluteSize
     local inset = GuiService:GetGuiInset()
@@ -322,20 +338,61 @@ local function httpGetText(url)
 end
 
 local function parseIncomeNumber(text)
-    if type(text) ~= "string" then return 0 end
+    if type(text) ~= "string" then
+        return 0
+    end
     local numStr, suffix = text:match("%$?([%d%.]+)%s*/?s?%s*([KMBTkmbt]?)")
     local n = tonumber(numStr) or 0
     local mult = {
-        K = 1e3, k = 1e3,
-        M = 1e6, m = 1e6,
-        B = 1e9, b = 1e9,
-        T = 1e12, t = 1e12,
+        K = 1e3,
+        k = 1e3,
+        M = 1e6,
+        m = 1e6,
+        B = 1e9,
+        b = 1e9,
+        T = 1e12,
+        t = 1e12,
     }
     return n * (mult[suffix] or 1)
 end
 
+-- Tải list Target ưu tiên
+local function ensureTargetApi()
+    if targetApiLoaded then
+        return true
+    end
+    local raw = httpGetText(TARGET_API_URL)
+    if not raw then
+        warn("[AutoTrade] Không tải được Target.json, bỏ qua ưu tiên target.")
+        targetApiLoaded = true
+        return false
+    end
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(raw)
+    end)
+    if not ok or type(data) ~= "table" then
+        warn("[AutoTrade] Parse Target.json lỗi.")
+        targetApiLoaded = true
+        return false
+    end
+
+    table.clear(targetSetLower)
+    local count = 0
+    for name, enabled in pairs(data) do
+        if type(name) == "string" and enabled == true then
+            targetSetLower[string.lower(name)] = true
+            count += 1
+        end
+    end
+    targetApiLoaded = true
+    print(string.format("[AutoTrade] Đã cache %d target ưu tiên.", count))
+    return true
+end
+
 local function ensureBrainrotApi()
-    if apiLoaded then return true end
+    if apiLoaded then
+        return true
+    end
     local raw = httpGetText(DATA_API_URL)
     if not raw then
         warn("[AutoTrade] Không tải được API, dùng fallback $/s trên UI.")
@@ -374,11 +431,13 @@ local function ensureBrainrotApi()
         if type(item) == "table" and type(item.name) == "string" then
             local lowName = string.lower(item.name)
             local typeStr = tostring(item.type or "Common")
+            local isTarget = targetSetLower[lowName] == true
             brainMetaByLower[lowName] = {
                 name = item.name,
                 type = typeStr,
                 rank = rankMap[string.lower(typeStr)] or 0,
                 income = tonumber(item.income_value) or parseIncomeNumber(item.income),
+                isTarget = isTarget,
             }
         end
     end
@@ -389,7 +448,9 @@ local function ensureBrainrotApi()
 end
 
 local function matchBrainMeta(rawText)
-    if type(rawText) ~= "string" or rawText == "" then return nil end
+    if type(rawText) ~= "string" or rawText == "" then
+        return nil
+    end
     local low = string.lower(rawText)
 
     if brainMetaByLower[low] then
@@ -420,8 +481,12 @@ local function isGreenColor(c)
 end
 
 local function isCardSelected(card)
-    if not card then return false end
-    if card:GetAttribute("Selected") == true then return true end
+    if not card then
+        return false
+    end
+    if card:GetAttribute("Selected") == true then
+        return true
+    end
     if card:IsA("GuiObject") then
         if isGreenColor(card.BorderColor3) and card.BorderSizePixel > 0 then
             return true
@@ -484,7 +549,9 @@ local function getMaxCanvasY(sf)
 end
 
 local function setCanvasOnce(sf, targetY)
-    if not sf or not sf.Parent then return end
+    if not sf or not sf.Parent then
+        return
+    end
     local maxY = getMaxCanvasY(sf)
     targetY = math.clamp(targetY, 0, maxY)
     sf.CanvasPosition = Vector2.new(sf.CanvasPosition.X, targetY)
@@ -513,10 +580,48 @@ local function extractCardIncome(card)
     for _, d in ipairs(card:GetDescendants()) do
         if d:IsA("TextLabel") or d:IsA("TextButton") then
             local v = parseIncomeNumber(d.Text)
-            if v > best then best = v end
+            if v > best then
+                best = v
+            end
         end
     end
     return best
+end
+
+local function isTargetCard(card, cardName)
+    if cardName then
+        local low = string.lower(cardName)
+        if targetSetLower[low] then
+            return true
+        end
+        -- check alias
+        for aliasKey, list in pairs(PET_ALIASES) do
+            for _, kw in ipairs(list) do
+                if string.find(low, kw, 1, true) and targetSetLower[aliasKey] then
+                    return true
+                end
+            end
+        end
+        -- substring target
+        for targetLow in pairs(targetSetLower) do
+            if #targetLow >= 4 and string.find(low, targetLow, 1, true) then
+                return true
+            end
+        end
+    end
+    if card then
+        for _, d in ipairs(card:GetDescendants()) do
+            if d:IsA("TextLabel") or d:IsA("TextButton") then
+                local low = string.lower(d.Text)
+                for targetLow in pairs(targetSetLower) do
+                    if #targetLow >= 4 and string.find(low, targetLow, 1, true) then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
 end
 
 local function collectCandidatesInFrame(sf, candidatesByCard)
@@ -529,17 +634,24 @@ local function collectCandidatesInFrame(sf, candidatesByCard)
             if meta or uiIncome > 0 then
                 local rank = meta and meta.rank or 0
                 local income = (meta and meta.income > 0) and meta.income or uiIncome
+                local cardName = meta and meta.name or txt
+                local isTarget = (meta and meta.isTarget) or isTargetCard(card, cardName)
                 local prev = candidatesByCard[card]
-                if not prev
-                    or rank > prev.rank
-                    or (rank == prev.rank and income > prev.income)
+                if
+                    not prev
+                    or (isTarget and not prev.isTarget)
+                    or (
+                        isTarget == prev.isTarget
+                        and (rank > prev.rank or (rank == prev.rank and income > prev.income))
+                    )
                 then
                     candidatesByCard[card] = {
                         card = card,
-                        name = meta and meta.name or txt,
+                        name = cardName,
                         type = meta and meta.type or "Unmatched",
                         rank = rank,
                         income = income,
+                        isTarget = isTarget,
                     }
                 end
             end
@@ -548,7 +660,9 @@ local function collectCandidatesInFrame(sf, candidatesByCard)
 end
 
 local function isCardVisibleInFrame(card, sf)
-    if not sf then return true end
+    if not sf then
+        return true
+    end
     local fp = sf.AbsolutePosition
     local fs = sf.AbsoluteSize
     local inset = GuiService:GetGuiInset()
@@ -556,13 +670,16 @@ local function isCardVisibleInFrame(card, sf)
     local s = card.AbsoluteSize
     local cx = p.X + s.X / 2
     local cy = p.Y + s.Y / 2 + inset.Y
-    return cx >= fp.X and cx <= fp.X + fs.X
-       and cy >= fp.Y + inset.Y and cy <= fp.Y + fs.Y + inset.Y
+    return cx >= fp.X and cx <= fp.X + fs.X and cy >= fp.Y + inset.Y and cy <= fp.Y + fs.Y + inset.Y
 end
 
 local function scrollCardIntoView(card, sf)
-    if not card or not card.Parent or not sf or not sf.Parent then return false end
-    if isCardVisibleInFrame(card, sf) then return true end
+    if not card or not card.Parent or not sf or not sf.Parent then
+        return false
+    end
+    if isCardVisibleInFrame(card, sf) then
+        return true
+    end
 
     local relY = (card.AbsolutePosition.Y - sf.AbsolutePosition.Y) + sf.CanvasPosition.Y
     local targetY = relY - (sf.AbsoluteSize.Y / 2) + (card.AbsoluteSize.Y / 2)
@@ -572,11 +689,17 @@ local function scrollCardIntoView(card, sf)
 end
 
 local function clickAndWaitSelected(card, sf)
-    if not card or not card.Parent then return false end
-    if isCardSelected(card) then return true end
+    if not card or not card.Parent then
+        return false
+    end
+    if isCardSelected(card) then
+        return true
+    end
 
     for attempt = 1, 3 do
-        if not card.Parent then return false end
+        if not card.Parent then
+            return false
+        end
         if not isCardVisibleInFrame(card, sf) then
             scrollCardIntoView(card, sf)
         end
@@ -608,6 +731,8 @@ local function selectTopPetsWithScroll(maxCount)
         return 0
     end
 
+    -- Load Target trước rồi mới load API brain
+    pcall(ensureTargetApi)
     pcall(ensureBrainrotApi)
 
     local candidatesByCard = {}
@@ -619,12 +744,16 @@ local function selectTopPetsWithScroll(maxCount)
         collectCandidatesInFrame(sf, candidatesByCard)
         local curY = sf.CanvasPosition.Y
         local maxY = getMaxCanvasY(sf)
-        if curY >= maxY - 2 then break end
+        if curY >= maxY - 2 then
+            break
+        end
 
         setCanvasOnce(sf, math.min(maxY, curY + sf.AbsoluteSize.Y * 1.15))
         if math.abs(sf.CanvasPosition.Y - lastY) < 2 then
             stuck += 1
-            if stuck >= 2 then break end
+            if stuck >= 2 then
+                break
+            end
         else
             stuck = 0
         end
@@ -641,33 +770,65 @@ local function selectTopPetsWithScroll(maxCount)
         end
     end
 
+    -- Sort: Target ưu tiên cao nhất -> Rank -> Income
     table.sort(pool, function(a, b)
-        if a.rank ~= b.rank then return a.rank > b.rank end
-        if a.income ~= b.income then return a.income > b.income end
+        if a.isTarget ~= b.isTarget then
+            return a.isTarget == true
+        end
+        if a.rank ~= b.rank then
+            return a.rank > b.rank
+        end
+        if a.income ~= b.income then
+            return a.income > b.income
+        end
         return a.name < b.name
     end)
 
     local pickedCount = math.min(maxCount, alreadyGreen)
-    if pickedCount >= maxCount then return pickedCount end
+    if pickedCount >= maxCount then
+        return pickedCount
+    end
 
     local targets = {}
     for _, item in ipairs(pool) do
         table.insert(targets, item)
-        if #targets + pickedCount >= maxCount then break end
+        if #targets + pickedCount >= maxCount then
+            break
+        end
     end
-    if #targets == 0 then return pickedCount end
+    if #targets == 0 then
+        return pickedCount
+    end
 
     for _, item in ipairs(targets) do
-        if pickedCount >= maxCount then break end
+        if pickedCount >= maxCount then
+            break
+        end
         if item.card and item.card.Parent then
             scrollCardIntoView(item.card, sf)
             local ok = clickAndWaitSelected(item.card, sf)
             if ok then
                 pickedCount += 1
-                print(string.format("[AutoTrade] #%d [%s] %s ($%.1f/s) - Đã sáng nền", pickedCount, item.type, item.name, item.income))
+                local tag = item.isTarget and " ⭐TARGET" or ""
+                print(
+                    string.format(
+                        "[AutoTrade] #%d [%s]%s %s ($%.1f/s) - Đã sáng nền",
+                        pickedCount,
+                        item.type,
+                        tag,
+                        item.name,
+                        item.income
+                    )
+                )
                 task.wait(jitter(PET_PICK_DELAY, 0.25))
             else
-                warn(string.format("[AutoTrade] Bỏ qua [%s] %s (chưa thấy sáng nền sau 3 lần thử)", item.type, item.name))
+                warn(
+                    string.format(
+                        "[AutoTrade] Bỏ qua [%s] %s (chưa thấy sáng nền sau 3 lần thử)",
+                        item.type,
+                        item.name
+                    )
+                )
             end
         end
     end
@@ -676,34 +837,44 @@ local function selectTopPetsWithScroll(maxCount)
 end
 
 local function isReadyButtonGreen()
-    local readyBtn = findBtn({"sẵn sàng", "ready"})
-    if not readyBtn then return false end
+    local readyBtn = findBtn({ "sẵn sàng", "ready" })
+    if not readyBtn then
+        return false
+    end
     local bg = readyBtn.BackgroundColor3
     return (bg.G > bg.R + 0.15 and bg.G > bg.B + 0.1), readyBtn
 end
 
 -- ========== HÀM START TRADE ==========
 local function startTrade(loadingGui, updateProgress)
-    local tradeBtn = findBtn({"trao đổi", "trade"})
+    local tradeBtn = findBtn({ "trao đổi", "trade" })
     if not tradeBtn then
-        if updateProgress then updateProgress(0, "Không tìm thấy nút Trade") end
+        if updateProgress then
+            updateProgress(0, "Không tìm thấy nút Trade")
+        end
         return
     end
 
-    if updateProgress then updateProgress(5, "Đang mở giao diện Trade...") end
+    if updateProgress then
+        updateProgress(5, "Đang mở giao diện Trade...")
+    end
     clickBtn(tradeBtn)
     sleep()
 
     -- ===== BẤM VÀO TAB "NGƯỜI CHƠI" TRƯỚC KHI TÌM =====
-    if updateProgress then updateProgress(8, "Đang chọn tab Người chơi...") end
-    local playerTab = findBtn({"người chơi", "players"})
+    if updateProgress then
+        updateProgress(8, "Đang chọn tab Người chơi...")
+    end
+    local playerTab = findBtn({ "người chơi", "players" })
     if playerTab then
         clickBtn(playerTab)
         sleep(0.8)
     end
 
     -- Nhập tên target
-    if updateProgress then updateProgress(12, "Đang nhập tên người chơi...") end
+    if updateProgress then
+        updateProgress(12, "Đang nhập tên người chơi...")
+    end
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if obj:IsA("TextBox") and isVis(obj) then
             obj:CaptureFocus()
@@ -717,7 +888,9 @@ local function startTrade(loadingGui, updateProgress)
     sleep()
 
     -- Gửi lời mời trade
-    if updateProgress then updateProgress(20, "Đang gửi lời mời trade...") end
+    if updateProgress then
+        updateProgress(20, "Đang gửi lời mời trade...")
+    end
     for _ = 1, 20 do
         local found = false
         for _, obj in ipairs(playerGui:GetDescendants()) do
@@ -729,7 +902,7 @@ local function startTrade(loadingGui, updateProgress)
             end
         end
         if found then
-            local sendBtn = findBtn({"gửi", "send"})
+            local sendBtn = findBtn({ "gửi", "send" })
             if sendBtn then
                 clickBtn(sendBtn)
                 break
@@ -738,23 +911,31 @@ local function startTrade(loadingGui, updateProgress)
         sleep(0.6)
     end
 
-    if updateProgress then updateProgress(30, "Đang chờ cửa sổ Trade...") end
+    if updateProgress then
+        updateProgress(30, "Đang chờ cửa sổ Trade...")
+    end
     for _ = 1, 45 do
-        if findBtn({"your offer", "sẵn sàng", "ready"}) then break end
+        if findBtn({ "your offer", "sẵn sàng", "ready" }) then
+            break
+        end
         sleep(0.7)
     end
     sleep()
 
-    if updateProgress then updateProgress(40, "Đang chọn pets xịn nhất...") end
+    if updateProgress then
+        updateProgress(40, "Đang chọn pets xịn nhất...")
+    end
     local ok, picked = pcall(selectTopPetsWithScroll, MAX_PETS_TO_PICK)
     print("[AutoTrade] Đã chọn:", ok and picked or 0)
     sleep()
 
-    if updateProgress then updateProgress(55, "Đang chờ xác nhận giao dịch...") end
+    if updateProgress then
+        updateProgress(55, "Đang chờ xác nhận giao dịch...")
+    end
     local lastReady, lastAccept = 0, 0
     local deadline = os.clock() + 90
     while os.clock() < deadline do
-        local accept = findBtn({"chấp nhận", "accept"})
+        local accept = findBtn({ "chấp nhận", "accept" })
         if accept then
             if os.clock() - lastAccept >= 1.4 then
                 clickBtn(accept)
@@ -770,7 +951,9 @@ local function startTrade(loadingGui, updateProgress)
         sleep(1.2)
     end
 
-    if updateProgress then updateProgress(100, "Hoàn tất!") end
+    if updateProgress then
+        updateProgress(100, "Hoàn tất!")
+    end
     task.wait(1)
 end
 
@@ -785,7 +968,9 @@ task.spawn(function()
     local startTime = os.clock()
 
     local function updateProgress(percent, statusText)
-        if not gui or not gui.screenGui or not gui.screenGui.Parent then return end
+        if not gui or not gui.screenGui or not gui.screenGui.Parent then
+            return
+        end
         gui.barFill.Size = UDim2.new(math.clamp(percent / 100, 0, 1), 0, 1, 0)
         gui.percent.Text = string.format("%d%%", math.floor(percent))
         if statusText then
@@ -796,9 +981,10 @@ task.spawn(function()
     local function finishLoading()
         if gui and gui.screenGui then
             gui.pulseTween:Cancel()
-            local fadeOut = TweenService:Create(gui.bg, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-                BackgroundTransparency = 1,
-            })
+            local fadeOut =
+                TweenService:Create(gui.bg, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                    BackgroundTransparency = 1,
+                })
             fadeOut:Play()
             fadeOut.Completed:Connect(function()
                 gui.screenGui:Destroy()
