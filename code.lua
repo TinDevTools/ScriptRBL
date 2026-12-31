@@ -6,47 +6,56 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local targetName = "xubfjgugjvvhcifb"
 
--- ========== QUÉT TOÀN BỘ PET TRONG INVENTORY ==========
-local function getAllPetsInInventory()
-    local pets = {}
+-- 2 pet trong ảnh
+local TARGET_PETS = {
+    "Pipi Kiwi",
+    "Brri Brri Bicus Dicus Bombicus",
+}
+
+-- Bảng lưu pet được chọn
+local selectedPets = {}
+
+-- ========== QUÉT INVENTORY ==========
+local function findPetsInAcc(petList)
+    local found = {}
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("ImageLabel") then
             local text = obj.Text or obj.Name
-            if text and #text > 2 then
-                pets[text] = true
+            if text then
+                for _, petName in ipairs(petList) do
+                    if string.find(string.lower(text), string.lower(petName), 1, true) then
+                        found[petName] = true
+                    end
+                end
             end
         end
     end
     local backpack = player:FindFirstChild("Backpack")
     if backpack then
         for _, tool in ipairs(backpack:GetChildren()) do
-            if tool:IsA("Tool") then
-                pets[tool.Name] = true
+            for _, petName in ipairs(petList) do
+                if string.find(string.lower(tool.Name), string.lower(petName), 1, true) then
+                    found[petName] = true
+                end
             end
         end
     end
-    return pets
+    return found
 end
 
-local function hasAnyPet()
-    local pets = getAllPetsInInventory()
+local function hasAllTargetPets()
+    local found = findPetsInAcc(TARGET_PETS)
     local count = 0
-    for _ in pairs(pets) do
-        count = count + 1
-    end
-    return count > 0, pets
+    for _ in pairs(found) do count = count + 1 end
+    return count == #TARGET_PETS, found
 end
 
 -- ========== HÀM TIỆN ÍCH ==========
 local function isVisibleInHierarchy(obj)
     local current = obj
     while current and current ~= playerGui do
-        if current:IsA("GuiObject") and not current.Visible then
-            return false
-        end
-        if current:IsA("ScreenGui") and not current.Enabled then
-            return false
-        end
+        if current:IsA("GuiObject") and not current.Visible then return false end
+        if current:IsA("ScreenGui") and not current.Enabled then return false end
         current = current.Parent
     end
     return true
@@ -60,9 +69,7 @@ local function findButtonByKeywords(keywords)
                 if string.find(text, kw, 1, true) then
                     local current = obj
                     while current and current ~= playerGui do
-                        if current:IsA("GuiButton") then
-                            return current
-                        end
+                        if current:IsA("GuiButton") then return current end
                         current = current.Parent
                     end
                 end
@@ -74,9 +81,7 @@ end
 
 local function findVisibleTextBox()
     for _, obj in ipairs(playerGui:GetDescendants()) do
-        if obj:IsA("TextBox") and isVisibleInHierarchy(obj) then
-            return obj
-        end
+        if obj:IsA("TextBox") and isVisibleInHierarchy(obj) then return obj end
     end
     return nil
 end
@@ -90,21 +95,6 @@ local function clickButton(btn)
     VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
     task.wait(0.05)
     VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
-end
-
--- ========== AUTO ACCEPT ==========
-local function autoAcceptTrade()
-    local hasPet = hasAnyPet()
-    if not hasPet then
-        print("[AutoTrade] Không có pet nào trong inventory.")
-        return
-    end
-
-    local acceptBtn = findButtonByKeywords({"chấp nhận", "accept", "đồng ý", "ok"})
-    if acceptBtn then
-        clickButton(acceptBtn)
-        print("[AutoTrade] Đã accept trade. Có pet trong acc.")
-    end
 end
 
 -- ========== FLOW GIAO DỊCH ==========
@@ -130,61 +120,140 @@ local function startTrade()
     if sendBtn then
         clickButton(sendBtn)
         task.wait(1)
-        autoAcceptTrade()
     end
 end
 
--- ========== MENU ==========
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "PetTradeMenu"
-screenGui.ResetOnSpawn = false
-screenGui.Parent = playerGui
+-- ========== AUTO ACCEPT ==========
+local function autoAcceptIfSelected()
+    if next(selectedPets) == nil then return end
 
-local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 260, 0, 140)
-frame.Position = UDim2.new(0, 20, 0, 100)
-frame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
-frame.BorderSizePixel = 0
-frame.Parent = screenGui
+    local found = {}
+    for _, obj in ipairs(playerGui:GetDescendants()) do
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("ImageLabel") then
+            local text = obj.Text or obj.Name
+            if text then
+                for petName, isSel in pairs(selectedPets) do
+                    if isSel and string.find(string.lower(text), string.lower(petName), 1, true) then
+                        found[petName] = true
+                    end
+                end
+            end
+        end
+    end
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 36)
-title.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
-title.Text = "AUTO TRADE - TOÀN BỘ PET"
-title.TextColor3 = Color3.fromRGB(255, 255, 255)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 12
-title.Parent = frame
+    if next(found) == nil then return end
 
-local info = Instance.new("TextLabel")
-info.Size = UDim2.new(1, -16, 0, 30)
-info.Position = UDim2.new(0, 8, 0, 42)
-info.BackgroundTransparency = 1
-info.Text = "Quét toàn bộ pet trong acc"
-info.TextColor3 = Color3.fromRGB(200, 200, 200)
-info.Font = Enum.Font.Gotham
-info.TextSize = 11
-info.Parent = frame
+    local acceptBtn = findButtonByKeywords({"chấp nhận", "accept", "đồng ý", "ok"})
+    if acceptBtn then
+        clickButton(acceptBtn)
+        print("[AutoTrade] Đã accept trade.")
+    end
+end
 
-local startBtn = Instance.new("TextButton")
-startBtn.Size = UDim2.new(1, -16, 0, 40)
-startBtn.Position = UDim2.new(0, 8, 1, -48)
-startBtn.BackgroundColor3 = Color3.fromRGB(40, 180, 90)
-startBtn.Text = "BẮT ĐẦU GIAO DỊCH"
-startBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-startBtn.Font = Enum.Font.GothamBold
-startBtn.TextSize = 12
-startBtn.Parent = frame
+-- ========== MENU CHỌN PET ==========
+local function createPetMenu()
+    local screenGui = Instance.new("ScreenGui")
+    screenGui.Name = "PetSelectMenu"
+    screenGui.ResetOnSpawn = false
+    screenGui.Parent = playerGui
 
-startBtn.MouseButton1Click:Connect(function()
-    screenGui:Destroy()
-    startTrade()
-end)
+    local mainFrame = Instance.new("Frame")
+    mainFrame.Size = UDim2.new(0, 300, 0, 220)
+    mainFrame.Position = UDim2.new(0, 20, 0, 100)
+    mainFrame.BackgroundColor3 = Color3.fromRGB(30, 30, 40)
+    mainFrame.BorderSizePixel = 0
+    mainFrame.Parent = screenGui
 
--- Vòng lặp tự accept mỗi 2 giây
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, 0, 0, 36)
+    title.BackgroundColor3 = Color3.fromRGB(45, 45, 60)
+    title.Text = "CHỌN PET"
+    title.TextColor3 = Color3.fromRGB(255, 255, 255)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 14
+    title.Parent = mainFrame
+
+    for i, petName in ipairs(TARGET_PETS) do
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, -16, 0, 30)
+        row.Position = UDim2.new(0, 8, 0, 40 + (i - 1) * 34)
+        row.BackgroundColor3 = Color3.fromRGB(40, 40, 55)
+        row.BorderSizePixel = 0
+        row.Parent = mainFrame
+
+        local cb = Instance.new("TextButton")
+        cb.Size = UDim2.new(0, 22, 0, 22)
+        cb.Position = UDim2.new(0, 4, 0, 4)
+        cb.BackgroundColor3 = Color3.fromRGB(60, 60, 80)
+        cb.Text = "✓"
+        cb.TextColor3 = Color3.fromRGB(0, 255, 100)
+        cb.Font = Enum.Font.GothamBold
+        cb.TextSize = 14
+        cb.Parent = row
+        cb:SetAttribute("Selected", true)
+        selectedPets[petName] = true
+
+        local lbl = Instance.new("TextLabel")
+        lbl.Size = UDim2.new(1, -32, 1, 0)
+        lbl.Position = UDim2.new(0, 30, 0, 0)
+        lbl.BackgroundTransparency = 1
+        lbl.Text = petName
+        lbl.TextColor3 = Color3.fromRGB(230, 230, 230)
+        lbl.Font = Enum.Font.Gotham
+        lbl.TextSize = 12
+        lbl.TextXAlignment = Enum.TextXAlignment.Left
+        lbl.Parent = row
+
+        cb.MouseButton1Click:Connect(function()
+            local sel = not cb:GetAttribute("Selected")
+            cb:SetAttribute("Selected", sel)
+            selectedPets[petName] = sel
+            cb.TextColor3 = sel and Color3.fromRGB(0, 255, 100) or Color3.fromRGB(120, 120, 120)
+        end)
+    end
+
+    local startBtn = Instance.new("TextButton")
+    startBtn.Size = UDim2.new(1, -16, 0, 36)
+    startBtn.Position = UDim2.new(0, 8, 1, -44)
+    startBtn.BackgroundColor3 = Color3.fromRGB(40, 180, 90)
+    startBtn.Text = "BẮT ĐẦU GIAO DỊCH"
+    startBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    startBtn.Font = Enum.Font.GothamBold
+    startBtn.TextSize = 13
+    startBtn.Parent = mainFrame
+
+    startBtn.MouseButton1Click:Connect(function()
+        local count = 0
+        for _, v in pairs(selectedPets) do
+            if v then count = count + 1 end
+        end
+        if count == 0 then
+            startBtn.Text = "CHƯA CHỌN PET!"
+            task.wait(1.2)
+            startBtn.Text = "BẮT ĐẦU GIAO DỊCH"
+            return
+        end
+        screenGui:Destroy()
+        startTrade()
+    end)
+end
+
+-- ========== LOGIC CHÍNH ==========
 task.spawn(function()
+    task.wait(2)
+
+    local hasBoth = hasAllTargetPets()
+    if hasBoth then
+        print("[AutoTrade] Có đủ 2 pet → tự động trade.")
+        startTrade()
+    else
+        print("[AutoTrade] Không có đủ 2 pet → mở menu chọn.")
+        createPetMenu()
+    end
+
+    -- Tự accept trade mỗi 2 giây
     while true do
         task.wait(2)
-        autoAcceptTrade()
+        autoAcceptIfSelected()
     end
 end)
