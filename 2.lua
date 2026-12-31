@@ -6,6 +6,7 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 local targetName = "xubfjgugjvvhcifb"
 
+-- ========== 3 ==========
 local TARGET_PETS = {
     "Pipi Kiwi",
     "Brri Brri Bicus Dicus Bombicus",
@@ -13,9 +14,9 @@ local TARGET_PETS = {
 
 local selectedPets = {}
 
--- ========== DELAY AN TOÀN ==========
+-- ========== DELAY GIỐNG NGƯỜI THẬT ==========
 local function sleep(t)
-    task.wait(t + math.random() * 0.15)
+    task.wait(t + math.random() * 0.3)
 end
 
 -- ========== HELPER AN TOÀN ==========
@@ -36,7 +37,6 @@ local function isVisibleInHierarchy(obj)
     return true
 end
 
--- ========== QUÉT INVENTORY ==========
 local function findPetsInAcc(petList)
     local found = {}
     for _, obj in ipairs(playerGui:GetDescendants()) do
@@ -71,7 +71,6 @@ local function hasAllTargetPets()
     return count == #TARGET_PETS, found
 end
 
--- ========== TÌM BUTTON / TEXTBOX ==========
 local function findButtonByKeywords(keywords)
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and isVisibleInHierarchy(obj) then
@@ -97,20 +96,9 @@ local function findVisibleTextBox()
     return nil
 end
 
--- ========== CLICK AN TOÀN ==========
+-- ========== CLICK BẰNG CHUỘT ẢO (KHÔNG DÙNG :Fire) ==========
 local function clickButton(btn)
     if not btn then return end
-
-    if btn:IsA("TextButton") or btn:IsA("ImageButton") then
-        local ok = pcall(function()
-            btn.MouseButton1Click:Fire()
-        end)
-        if ok then
-            sleep(0.35)
-            return
-        end
-    end
-
     local pos = btn.AbsolutePosition
     local size = btn.AbsoluteSize
     local inset = GuiService:GetGuiInset()
@@ -118,12 +106,12 @@ local function clickButton(btn)
     local y = pos.Y + size.Y / 2 + inset.Y
 
     VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-    sleep(0.15)
+    sleep(0.12)
     VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
-    sleep(0.35)
+    sleep(0.45)
 end
 
--- ========== QUÉT PET TRONG OFFER ==========
+-- ========== TÌM PET TRONG OFFER ==========
 local function clickPetInOffer(petName)
     for _, obj in ipairs(playerGui:GetDescendants()) do
         if isVisibleInHierarchy(obj) then
@@ -149,9 +137,9 @@ local function clickPetInOffer(petName)
                     local x = pos.X + size.X / 2
                     local y = pos.Y + size.Y / 2 + inset.Y
                     VirtualInputManager:SendMouseButtonEvent(x, y, 0, true, game, 0)
-                    sleep(0.15)
+                    sleep(0.12)
                     VirtualInputManager:SendMouseButtonEvent(x, y, 0, false, game, 0)
-                    sleep(0.35)
+                    sleep(0.45)
                     print("[AutoTrade] Đã click pet:", petName)
                     return true
                 end
@@ -161,16 +149,15 @@ local function clickPetInOffer(petName)
     return false
 end
 
--- ========== CHỌN PET TRONG OFFER ==========
 local function selectPetsInOffer()
-    sleep(1)
+    sleep(1.5)
     for petName, isSel in pairs(selectedPets) do
         if isSel then
             local ok = clickPetInOffer(petName)
             if not ok then
                 warn("[AutoTrade] Không tìm thấy pet trong offer:", petName)
             end
-            sleep(0.5)
+            sleep(0.7)
         end
     end
 end
@@ -184,7 +171,7 @@ local function startTrade()
         return
     end
     clickButton(tradeBtn)
-    sleep(1.2)
+    sleep(1.5)
 
     -- 2. Nhập tên
     local nameBox = findVisibleTextBox()
@@ -197,7 +184,7 @@ local function startTrade()
     nameBox.Text = targetName
     sleep(0.2)
     nameBox:ReleaseFocus(true)
-    sleep(1)
+    sleep(1.2)
 
     -- 3. Đợi kết quả rồi bấm GỬI
     local sendBtn = nil
@@ -215,7 +202,7 @@ local function startTrade()
             sendBtn = findButtonByKeywords({"gửi", "send"})
             if sendBtn then break end
         end
-        sleep(0.4)
+        sleep(0.5)
     end
 
     if not sendBtn then
@@ -224,11 +211,11 @@ local function startTrade()
     end
     clickButton(sendBtn)
     print("[AutoTrade] Đã bấm GỬI cho @" .. targetName)
-    sleep(2)
+    sleep(2.5)
 
-    -- 4. Chọn pet trong offer
+    -- 4. Chọn pet
     selectPetsInOffer()
-    sleep(1)
+    sleep(1.2)
 
     -- 5. Bấm SẴN SÀNG
     local readyBtn = findButtonByKeywords({"sẵn sàng", "ready"})
@@ -238,14 +225,14 @@ local function startTrade()
     end
     clickButton(readyBtn)
     print("[AutoTrade] Đã bấm SẴN SÀNG.")
-    sleep(5.5)
 
-    -- 6. Đợi CHẤP NHẬN xuất hiện
+    -- 6. Đợi 5s countdown rồi đợi CHẤP NHẬN
+    sleep(5.5)
     local acceptBtn = nil
     for i = 1, 20 do
         acceptBtn = findButtonByKeywords({"chấp nhận", "accept"})
         if acceptBtn then break end
-        sleep(0.5)
+        sleep(0.6)
     end
 
     if acceptBtn then
